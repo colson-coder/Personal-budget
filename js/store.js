@@ -31,10 +31,19 @@ function applyCurrencies() {
   CONFIG.CURRENCIES.splice(0, CONFIG.CURRENCIES.length, ...withBase);
 }
 
+// Set once the user's real settings have been read. Until then nothing may be
+// saved, so a failed load can never overwrite them with defaults.
+let settingsLoaded = false;
+const tableMissing = (err) => /42P01|PGRST205|does not exist|schema cache/i.test(`${err?.code || ''} ${err?.message || ''}`);
+
 export async function loadSettings() {
+  settingsLoaded = false;
   let saved = null;
   try { saved = await db.getSettings(); } catch (err) {
-    // Older Supabase projects may not have the settings table yet.
+    // Older Supabase projects may not have the settings table yet: carry on with
+    // defaults. Any other problem (no signal, expired login, server error) must
+    // NOT be mistaken for a new account, so it's passed on to the caller.
+    if (!tableMissing(err)) throw err;
     console.warn('Settings unavailable:', err.message);
   }
   settings = merge(DEFAULT_SETTINGS, saved);
@@ -47,6 +56,7 @@ export async function loadSettings() {
     } catch { /* ignore */ }
   }
   applyCurrencies();
+  settingsLoaded = true;
   return settings;
 }
 
@@ -55,6 +65,7 @@ export function getSettings() {
 }
 
 export async function saveSettings(patch) {
+  if (!settingsLoaded) throw new Error('Your settings haven’t loaded yet, so nothing was saved. Reload and try again.');
   settings = merge(settings, patch);
   applyCurrencies();
   try { await db.saveSettings(settings); } catch (err) {

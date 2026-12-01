@@ -32,6 +32,12 @@ import { el, toast } from './util.js';
 
 const app = document.getElementById('app');
 
+// Remove the ?fresh=… that the "Fix and reload" button adds.
+try {
+  const u = new URL(location.href);
+  if (u.searchParams.has('fresh')) { u.searchParams.delete('fresh'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+} catch { /* ignore */ }
+
 document.title = CONFIG.APP_NAME;
 
 async function boot() {
@@ -67,7 +73,21 @@ async function boot() {
   }
 
   // Per-user settings: home currency, timezone, features, money plan.
-  await loadSettings();
+  try {
+    await loadSettings();
+  } catch (err) {
+    // Couldn't read the account (no signal, expired login, server hiccup). Say so
+    // and offer a retry, rather than showing a new-account setup or a blank page.
+    console.error('Could not load settings:', err);
+    app.replaceChildren(el('div', { class: 'boot-error' }, [
+      el('h1', {}, 'Couldn’t load your data'),
+      el('p', { class: 'muted' }, 'Check your internet connection, then try again. Nothing has been changed.'),
+      el('p', { class: 'muted small' }, String(err?.message || err).slice(0, 160)),
+      el('button', { class: 'btn btn-primary', onClick: () => boot() }, 'Try again'),
+      el('button', { class: 'btn btn-ghost', onClick: async () => { try { await db.signOut(); } catch { /* ignore */ } location.reload(); } }, 'Log out'),
+    ]));
+    return;
+  }
   if (!getSettings().setup_done) {
     app.replaceChildren(renderSetup(() => { location.hash = '#/dashboard'; boot(); }));
     return;
@@ -204,4 +224,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   });
 }
 
-boot();
+// Anything that goes wrong while starting shows a message with a fix, never a blank screen.
+boot().catch((err) => {
+  console.error('Could not start:', err);
+  window.__pbRecover?.(err);
+});

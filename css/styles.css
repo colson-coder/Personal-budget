@@ -781,10 +781,10 @@ input[type="range"] { width: 100%; min-height: 32px; padding: 0; background: tra
 .grid.cards-3 { margin-bottom: var(--gap); }
 
 /* --- Budgets (simple grouped list) ----------------------------------------------- */
-.budget-summary .bs-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.9rem; }
-.bs-stat { display: flex; flex-direction: column; gap: 0.15rem; }
+.budget-summary .bs-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.9rem; }
+.bs-stat { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .bs-label { font-size: 0.78rem; color: var(--text-dim); }
-.bs-value { font-size: 1.35rem; font-weight: var(--num-weight); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.bs-value { font-size: clamp(1.05rem, 5.4vw, 1.35rem); font-weight: var(--num-weight); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .budget-group { padding: 0.4rem 0; }
 .bg-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0.7rem 1.15rem 0.3rem; }
 .bg-head h2 { margin: 0; font-size: 0.95rem; }
@@ -1034,3 +1034,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 
 /* "A new version is ready" bar (never reload by itself) */
 .update-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); z-index: 60; display: flex; align-items: center; gap: 0.75rem; background: var(--bg-elev-2); border: 1px solid var(--border-strong); border-radius: 12px; padding: 0.6rem 0.75rem 0.6rem 1rem; box-shadow: 0 8px 24px rgba(0,0,0,.35); width: max-content; max-width: calc(100vw - 32px); font-size: 0.9rem; }
+
+/* Couldn't load the account */
+.boot-error { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 20vh) 20px 20px; display: flex; flex-direction: column; gap: 0.75rem; text-align: center; }
+.boot-error h1 { margin: 0; font-size: 1.3rem; }
+.boot-error p { margin: 0; }

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixing Babylon's Purse</title>
+  <style>body{margin:0;background:#0a0e14;color:#f0f4f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center}p{color:#95a1af}a{color:#f0f4f8}</style>
+</head>
+<body>
+  <div>
+    <h1 id="t">Fixing the app…</h1>
+    <p id="m">This clears the app's saved copy so you get the newest version. Your data and login are not touched.</p>
+    <p><a href="./index.html">Open the app now</a></p>
+  </div>
+  <script>
+    (function () {
+      var jobs = [];
+      try { if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+      try { if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+      Promise.all(jobs).catch(function () {}).then(function () {
+        document.getElementById('t').textContent = 'Done';
+        document.getElementById('m').textContent = 'Opening the app…';
+        setTimeout(function () { location.replace('./index.html?fresh=' + Date.now()); }, 600);
+      });
+    })();
+  </script>
+</body>
+</html>
