@@ -1039,3 +1039,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .boot-error { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 20vh) 20px 20px; display: flex; flex-direction: column; gap: 0.75rem; text-align: center; }
 .boot-error h1 { margin: 0; font-size: 1.3rem; }
 .boot-error p { margin: 0; }
+
+/* Expenses: the add form stays folded away until the button is tapped */
+.rec-open { margin-top: 1rem; }
+.rec-form[hidden] { display: none; }
+.rec-form .btn-block { margin-top: 0.8rem; }
