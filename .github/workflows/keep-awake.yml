@@ -1,0 +1,28 @@
+# Supabase pauses free projects after about a week with no activity, which would
+# make the app unreachable for everyone. This sends one tiny request to the
+# database every three days so that doesn't happen. The key below is the public
+# "publishable" key already shipped in js/config.js; it can do only what any
+# visitor can do. If the database is down or paused, this run fails and GitHub
+# emails the repository owner, which doubles as an early warning.
+name: Keep database awake
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the database
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 --max-time 30 \
+            "https://gayrswwxsdgqasnipvzs.supabase.co/rest/v1/settings?select=user_id&limit=1" \
+            -H "apikey: sb_publishable_qqn3Hn4eydjGNhM7OZK2Mw_MQEgGiZC")
+          echo "Database answered HTTP $code"
+          # Any answer below 500 (even "not allowed", since visitors can't read settings)
+          # means the database is awake. No answer or a server error means it isn't.
+          if [ "$code" = "000" ] || [ "$code" -ge 500 ]; then exit 1; fi
