@@ -359,7 +359,7 @@ export async function recurringCard(categories, history = []) {
     const rCat = el('select', {}, categories.map((c) => el('option', { value: c.id, selected: c.id === defCat?.id ? 'selected' : null }, c.name)));
     const rDay = el('input', { type: 'number', min: '1', max: '31', value: '1', title: 'Day of month', inputmode: 'numeric' });
     const rDesc = el('input', { type: 'text', placeholder: 'e.g. Rent, Car insurance, Netflix' });
-    const addBtn = el('button', { class: 'btn btn-primary btn-sm' }, 'Add monthly expense');
+    const addBtn = el('button', { class: 'btn btn-primary btn-block' }, 'Save');
     // Pick a sensible category from the name as you type (Rent → Housing & Bills).
     rDesc.addEventListener('input', () => {
       const g = (guessCategory(rDesc.value) || '').split('|')
@@ -397,7 +397,8 @@ export async function recurringCard(categories, history = []) {
       }
     });
 
-    card.append(el('div', { class: 'rec-form' }, [
+    // One button opens the form, so the page stays tidy until you need it.
+    const form = el('div', { class: 'rec-form', hidden: 'hidden' }, [
       el('div', { class: 'rec-form-grid' }, [
         el('div', { class: 'field' }, [el('label', {}, 'Type'), rType]),
         el('div', { class: 'field' }, [el('label', {}, 'Amount'), rAmount]),
@@ -407,7 +408,17 @@ export async function recurringCard(categories, history = []) {
         el('div', { class: 'field' }, [el('label', {}, 'Description'), rDesc]),
       ]),
       addBtn,
-    ]));
+    ]);
+    const opener = el('button', { class: 'btn btn-primary btn-block rec-open', type: 'button', 'aria-expanded': 'false' }, '＋ Add monthly expense');
+    opener.addEventListener('click', () => {
+      const open = form.hidden;
+      form.hidden = !open;
+      opener.textContent = open ? 'Cancel' : '＋ Add monthly expense';
+      opener.classList.toggle('btn-primary', !open);
+      opener.setAttribute('aria-expanded', String(open));
+      if (open) { form.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); rDesc.focus({ preventScroll: true }); }
+    });
+    card.append(opener, form);
   }
 
   await reload();
