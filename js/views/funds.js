@@ -19,7 +19,9 @@ export const FUND_KINDS = [
   { value: 'spending', label: 'Spending money', icon: '◎' },
 ];
 const kindMeta = (k) => FUND_KINDS.find((x) => x.value === k) || FUND_KINDS[0];
-const INTEREST_LABEL = (f, data) => f.interestMode === 'auto' ? `earns ${f.fund.apy}% APY${interestDestLabel(f.fund.id, data)}`
+const nameOf = (data, id) => data?.funds?.find((x) => x.id === id)?.name || 'another fund';
+const INTEREST_LABEL = (f, data) => f.interestMode === 'parent' ? `part of ${nameOf(data, f.parentId)}`
+  : f.interestMode === 'auto' ? `earns ${f.fund.apy}% APY${interestDestLabel(f.fund.id, data)}`
   : f.interestMode === 'manual' ? 'interest logged by you' : 'no interest (cash)';
 export const INTEREST_MODES = [
   { value: 'auto', label: 'In an account that pays interest — estimate it for me' },
@@ -57,8 +59,18 @@ export async function renderFunds() {
     return root;
   }
 
+  // A fund with parts is shown as one group: the account, then its parts.
   const grid = el('div', { class: 'fund-grid' });
-  for (const f of sim.funds) grid.append(fundCard(f, data));
+  const byId = new Map(sim.funds.map((f) => [f.fund.id, f]));
+  // Groups first: on wide screens they span the full row, so they don't leave gaps.
+  const tops = sim.funds.filter((f) => !f.parentId).sort((a, b) => (b.childIds.length > 0) - (a.childIds.length > 0));
+  for (const f of tops) {
+    if (!f.childIds.length) { grid.append(fundCard(f, data)); continue; }
+    grid.append(el('div', { class: 'fund-group' }, [
+      fundCard(f, data),
+      el('div', { class: 'fund-subgrid' }, f.childIds.map((id) => byId.get(id)).filter(Boolean).map((c) => fundCard(c, data))),
+    ]));
+  }
   root.append(grid);
   return root;
 }
@@ -86,7 +98,8 @@ function fundCard(f, data) {
   const isGiving = f.fund.kind === 'giving';
   const spentLabel = isGiving ? 'given' : 'spent';
 
-  const card = el('div', { class: 'card fund-card kind-' + (f.fund.kind || 'savings') }, [
+  const parts = f.childIds.map((id) => data.sim.funds.find((x) => x.fund.id === id)).filter(Boolean);
+  const card = el('div', { class: 'card fund-card kind-' + (f.fund.kind || 'savings') + (f.parentId ? ' sub' : '') + (parts.length ? ' has-parts' : '') }, [
     el('div', { class: 'fund-top' }, [
       el('span', { class: 'fund-icon' }, meta.icon),
       el('div', { class: 'rec-main' }, [
@@ -95,8 +108,20 @@ function fundCard(f, data) {
       ]),
       el('button', { class: 'icon-btn', title: 'Edit fund', onClick: () => fundSheet(f.fund, refresh, data.funds) }, '✎'),
     ]),
-    el('div', { class: 'fund-balance ' + (f.balance < 0 ? 'neg' : '') }, fmtUSD(f.balance)),
+    el('div', { class: 'fund-balance ' + (f.accountTotal < 0 ? 'neg' : '') }, fmtUSD(parts.length ? f.accountTotal : f.balance)),
   ]);
+
+  // The account split into its parts, plus what isn't in any part.
+  if (parts.length) {
+    card.append(el('div', { class: 'fund-parts' }, [
+      ...parts.map((c) => el('div', { class: 'fund-part' }, [
+        el('span', {}, c.fund.name), el('span', { class: c.balance < 0 ? 'neg' : '' }, fmtUSD(c.balance)),
+      ])),
+      el('div', { class: 'fund-part general' }, [
+        el('span', { class: 'muted' }, 'Not in a part (general)'), el('span', { class: f.balance < 0 ? 'neg' : '' }, fmtUSD(f.balance)),
+      ]),
+    ]));
+  }
 
   if (f.goal > 0) {
     card.append(
@@ -128,7 +153,14 @@ function fundCard(f, data) {
     f.interestMode === 'manual' ? el('button', { class: 'btn btn-sm', onClick: () => moneySheet(f.fund, 'interest', data) }, 'Record interest') : null,
     el('button', { class: 'btn btn-sm', onClick: () => moneySheet(f.fund, 'in', data) }, 'Add money'),
     el('button', { class: 'btn btn-sm', onClick: () => moneySheet(f.fund, 'out', data) }, isGiving ? 'Record a gift' : 'Spend from it'),
+    data.funds.length > 1 ? el('button', { class: 'btn btn-sm', onClick: () => moveSheet(f.fund.id, data, parts[0]?.fund.id || f.parentId) }, 'Move money') : null,
   ]));
+  // Offer splitting on real accounts (ones that earn interest) and on accounts
+  // that already have parts. Any fund can still be made a part from its ✎ sheet.
+  if (!f.parentId && (parts.length || f.interestMode === 'auto' || f.interestMode === 'manual')) {
+    card.append(el('button', { class: 'link small add-part', onClick: () => fundSheet(null, refresh, data.funds, { parentId: f.fund.id }) },
+      parts.length ? `＋ Add another part to ${f.fund.name}` : `＋ Split ${f.fund.name} into parts`));
+  }
   return card;
 }
 
@@ -154,8 +186,8 @@ function chip(value, label, tone) {
 }
 
 // Create / edit a fund.
-export function fundSheet(fund, onDone = refresh, allFunds = []) {
-  openSheet(fund ? `Edit ${fund.name}` : 'New fund', (close) => {
+export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
+  openSheet(fund ? `Edit ${fund.name}` : opts.parentId ? 'New part' : 'New fund', (close) => {
     const name = el('input', { type: 'text', value: fund?.name || '', placeholder: 'e.g. Emergency Fund' });
     const kind = el('select', {}, FUND_KINDS.map((k) => el('option', { value: k.value, selected: (fund?.kind || 'savings') === k.value ? 'selected' : null }, k.label)));
     const start = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: fund?.starting_balance ?? '', placeholder: '0.00' });
@@ -166,6 +198,18 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
     const defaultMode = fund ? interestMode(fund) : 'none';
     const mode = el('select', {}, INTEREST_MODES.map((m) => el('option', { value: m.value, selected: m.value === defaultMode ? 'selected' : null }, m.label)));
     const apyField = field('Interest rate (APY %)', apy);
+    const modeField = field('Where is this money kept?', mode, 'Money you hold as cash earns nothing, so it isn’t given interest.');
+    // Part of another fund? (settings.fund_parent, no database column needed.)
+    const fp = getSettings().fund_parent || {};
+    const hasParts = !!fund && Object.values(fp).includes(fund.id);
+    const curParent = (fund && fp[fund.id]) || opts.parentId || '';
+    const parentChoices = allFunds.filter((x) => (!fund || x.id !== fund.id) && !fp[x.id]);
+    const part = el('select', {}, [
+      el('option', { value: '' }, 'No, it’s its own account'),
+      ...parentChoices.map((x) => el('option', { value: x.id, selected: curParent === x.id ? 'selected' : null }, `Yes, part of ${x.name}`)),
+    ]);
+    const partField = field('Is this part of another fund?', part, 'For money kept in the same account but set aside for something, like a House fund inside Savings. It earns interest as part of that account.');
+    if (hasParts || !parentChoices.length) partField.style.display = 'none';
     // Where the interest goes (settings.interest_to, no database column needed).
     const curDest = (fund && getSettings().interest_to?.[fund.id]) || 'self';
     const others = allFunds.filter((x) => !fund || x.id !== fund.id);
@@ -180,8 +224,13 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
       : 'Added at the end of each month.';
     const destField = field('Where should the interest go?', dest, destHint());
     dest.addEventListener('change', () => { const h = destField.querySelector('.hint, .field-hint, small'); if (h) h.textContent = destHint(); });
-    const syncMode = () => { apyField.style.display = destField.style.display = mode.value === 'auto' ? '' : 'none'; };
+    const syncMode = () => {
+      const isPart = !!part.value;
+      modeField.style.display = isPart ? 'none' : '';
+      apyField.style.display = destField.style.display = !isPart && mode.value === 'auto' ? '' : 'none';
+    };
     mode.addEventListener('change', syncMode);
+    part.addEventListener('change', syncMode);
     syncMode();
     const save = el('button', { class: 'btn btn-primary btn-block' }, fund ? 'Save' : 'Create fund');
 
@@ -190,8 +239,8 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
         name: name.value.trim(), kind: kind.value,
         starting_balance: parseFloat(start.value) || 0,
         goal_usd: parseFloat(goal.value) || 0,
-        apy: mode.value === 'auto' ? parseFloat(apy.value) || 0 : 0,
-        interest_mode: mode.value,
+        apy: !part.value && mode.value === 'auto' ? parseFloat(apy.value) || 0 : 0,
+        interest_mode: part.value ? 'none' : mode.value, // a part earns as part of its account
       };
       if (row.interest_mode === 'auto' && !(row.apy > 0)) return toast('Enter the interest rate, or pick another option', 'error');
       if (!row.name) return toast('Give the fund a name', 'error');
@@ -205,7 +254,9 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
         if (by && row.goal_usd > 0) targets[saved.id] = by; else delete targets[saved.id];
         const interestTo = { ...(getSettings().interest_to || {}) };
         if (dest.value !== 'self' && row.interest_mode === 'auto') interestTo[saved.id] = dest.value; else delete interestTo[saved.id];
-        await saveSettings({ fund_targets: targets, interest_to: interestTo });
+        const parents = { ...(getSettings().fund_parent || {}) };
+        if (part.value && part.value !== saved.id) parents[saved.id] = part.value; else delete parents[saved.id];
+        await saveSettings({ fund_targets: targets, interest_to: interestTo, fund_parent: parents });
         toast(fund ? 'Fund saved' : 'Fund created', 'success');
         close(); onDone();
       } catch (err) { toast('Could not save: ' + err.message, 'error'); save.disabled = false; }
@@ -214,7 +265,8 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
     const body = el('div', { class: 'sheet-body' }, [
       field('Name', name),
       field('Type', kind),
-      field('Where is this money kept?', mode, 'Money you hold as cash earns nothing, so it isn’t given interest.'),
+      partField,
+      modeField,
       apyField,
       destField,
       el('div', { class: 'row-2' }, [
@@ -228,10 +280,56 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
       body.append(el('button', { class: 'btn btn-ghost btn-block danger', onClick: async () => {
         if (!confirm(`Delete "${fund.name}"? Its plan rules stop; past transactions are kept.`)) return;
         await db.remove('funds', fund.id);
+        // Its parts become funds of their own; it stops being a part.
+        const parents = Object.fromEntries(Object.entries(getSettings().fund_parent || {}).filter(([c, p]) => c !== fund.id && p !== fund.id));
+        await saveSettings({ fund_parent: parents }).catch(() => {});
         toast('Fund deleted', 'info'); close(); onDone();
       } }, 'Delete fund'));
     }
     return body;
+  });
+}
+
+// Move money between two funds (e.g. from Savings into its House part). Saved as
+// a pair of 'move' transactions: it isn't spending, income or newly assigned money.
+function moveSheet(fromId, data, toId) {
+  const funds = data.funds;
+  const bal = new Map(data.sim.funds.map((x) => [x.fund.id, x.balance]));
+  const label = (f) => {
+    const p = getSettings().fund_parent?.[f.id];
+    return `${f.name}${p ? ` (in ${nameOf(data, p)})` : ''} · ${fmtUSD(bal.get(f.id) || 0)}`;
+  };
+  const opts = (sel) => funds.map((f) => el('option', { value: f.id, selected: f.id === sel ? 'selected' : null }, label(f)));
+  const firstOther = funds.find((f) => f.id !== fromId)?.id;
+  openSheet('Move money', (close) => {
+    const from = el('select', {}, opts(fromId));
+    const to = el('select', {}, opts(toId && toId !== fromId ? toId : firstOther));
+    const amount = el('input', { type: 'number', step: '0.01', min: '0', inputmode: 'decimal', placeholder: '0.00' });
+    const date = el('input', { type: 'date', value: todayISO(), max: todayISO() });
+    const note = el('input', { type: 'text', placeholder: 'optional' });
+    const save = el('button', { class: 'btn btn-primary btn-block' }, 'Move');
+    save.addEventListener('click', async () => {
+      const amt = Math.round(parseFloat(amount.value) * 100) / 100;
+      if (!(amt > 0)) return toast('Enter an amount', 'error');
+      if (from.value === to.value) return toast('Pick two different funds', 'error');
+      if (!isValidISODate(date.value)) return toast('Pick a date', 'error');
+      const fromF = funds.find((f) => f.id === from.value), toF = funds.find((f) => f.id === to.value);
+      if (amt > (bal.get(fromF.id) || 0) + 0.005 && !confirm(`${fromF.name} only has ${fmtUSD(bal.get(fromF.id) || 0)}. Move ${fmtUSD(amt)} anyway?`)) return;
+      save.disabled = true;
+      const base = { date: date.value, amount: amt, currency: CONFIG.BASE_CURRENCY, amount_usd: amt, exchange_rate: 1, category_id: null, subtype: 'move' };
+      try {
+        await db.createTransaction({ ...base, type: 'expense', fund_id: fromF.id, description: note.value.trim() || `Moved to ${toF.name}` });
+        await db.createTransaction({ ...base, type: 'transfer', fund_id: toF.id, description: note.value.trim() || `Moved from ${fromF.name}` });
+        toast(`Moved ${fmtUSD(amt)} to ${toF.name}`, 'success'); close(); refresh();
+      } catch (err) { toast('Could not move: ' + err.message, 'error'); save.disabled = false; }
+    });
+    return el('div', { class: 'sheet-body' }, [
+      field('From', from), field('To', to),
+      el('div', { class: 'row-2' }, [field(`Amount (${CONFIG.BASE_CURRENCY})`, amount), field('Date', date)]),
+      field('Note', note),
+      el('p', { class: 'muted small' }, 'Moving money between funds doesn’t count as spending or income. Your total stays the same.'),
+      save,
+    ]);
   });
 }
 

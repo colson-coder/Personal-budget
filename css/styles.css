@@ -1044,3 +1044,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .rec-open { margin-top: 1rem; }
 .rec-form[hidden] { display: none; }
 .rec-form .btn-block { margin-top: 0.8rem; }
+
+/* Sub-funds: an account and its parts */
+.fund-group { display: flex; flex-direction: column; gap: 0.6rem; }
+@media (min-width: 768px) { .fund-group { grid-column: 1 / -1; } }
+.fund-subgrid { display: grid; grid-template-columns: 1fr; gap: 0.6rem; padding-left: 0.9rem; border-left: 2px solid var(--border-strong); margin-left: 0.4rem; }
+@media (min-width: 768px) { .fund-subgrid { grid-template-columns: repeat(2, 1fr); } }
+.fund-card.sub { margin: 0; }
+.fund-parts { margin-top: 0.6rem; border-top: 1px solid var(--border); padding-top: 0.5rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.fund-part { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.add-part { display: block; margin-top: 0.7rem; padding: 0.3rem 0; background: none; border: 0; color: var(--text-dim); cursor: pointer; font: inherit; font-size: 0.85rem; text-align: left; }
+.add-part:hover { color: var(--text); }
+.tile-row-label.sub { color: var(--text-dim); padding-left: 0.4rem; }

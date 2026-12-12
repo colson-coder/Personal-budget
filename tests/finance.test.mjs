@@ -328,4 +328,31 @@ test('interest can count as income and be split by the plan', () => {
   assert.equal(run('2026-02').funds[0].balance, 12060);
 });
 
+test('sub-funds: parts of one account, interest on the whole, moves are not spending', () => {
+  const fs = [
+    { id: 'sv', name: 'Savings', kind: 'savings', starting_balance: 12000, apy: 6, interest_mode: 'auto' },
+    { id: 'house', name: 'House', kind: 'savings', starting_balance: 0, apy: 6, interest_mode: 'auto' }, // own rate ignored as a part
+  ];
+  const move = (from, to, amt, date) => [
+    { type: 'expense', subtype: 'move', fund_id: from, date, amount: amt, amount_usd: amt, description: 'Moved' },
+    { type: 'transfer', subtype: 'move', fund_id: to, date, amount: amt, amount_usd: amt, description: 'Moved' },
+  ];
+  const txs = move('sv', 'house', 3000, '2026-01-10');
+  const sim = simulateFunds({ settings: { plan: { start_month: '2026-01', rules: [] }, fund_parent: { house: 'sv' } }, funds: fs, txs, catById: new Map(), todayYM: '2026-02' });
+  const [sv, house] = sim.funds;
+  assert.equal(house.balance, 3000);
+  assert.equal(sv.balance, 9060);               // 12,000 − 3,000 moved + 60 interest on the whole 12,000
+  assert.equal(sv.accountTotal, 12060);
+  assert.deepEqual(sv.childIds, ['house']);
+  assert.equal(house.parentId, 'sv');
+  assert.equal(house.interestMode, 'parent');
+  assert.equal(house.totals.interest, 0);       // parts earn nothing of their own
+  assert.equal(sim.total, 12060);               // no double counting
+  assert.equal(sim.planFor('2026-01').leftToAssign, 0); // a move isn't "assigning" new money
+  assert.equal(sv.totals.spent, 0);
+  // Without the link, House would earn on its own.
+  const solo = simulateFunds({ settings: { plan: { start_month: '2026-01', rules: [] } }, funds: fs, txs, catById: new Map(), todayYM: '2026-02' });
+  assert.equal(solo.funds[1].balance, 3015);
+});
+
 console.log(`\n${passed} tests passed`);
