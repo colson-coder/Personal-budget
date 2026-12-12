@@ -7,7 +7,9 @@
 
 import { db, isLocalMode, TABLES } from '../db.js';
 import { CATEGORY_KINDS, CONFIG, TAX_TREATMENTS, SUGGESTED_CATEGORIES } from '../config.js';
-import { getSettings, kindOf, defaultTreatment } from '../store.js';
+import { getSettings, saveSettings, kindOf, defaultTreatment, loadAll } from '../store.js';
+import { balancesSheet } from './funds.js';
+import { applyRecurring } from '../recurring.js';
 import { carryoverUSD } from './dashboard.js';
 import { el, fmtUSD, toast, todayISO, monthLabel, openSheet, field, progress } from '../util.js';
 import { navigate } from '../router.js';
@@ -306,7 +308,34 @@ export function dataCard() {
       wipe.disabled = false;
     }
   });
-  card.append(el('div', { class: 'data-danger' }, [wipe]));
+  // Start fresh: clear all activity but keep the setup (funds, debts, categories,
+  // budgets, plan, monthly expenses), then set each fund's real balance.
+  const fresh = el('button', { class: 'btn btn-sm btn-ghost' }, 'Start fresh…');
+  fresh.addEventListener('click', async () => {
+    const answer = prompt('Start fresh?\n\nThis deletes all your activity: every logged income, expense, payment and fund movement. Your funds, debts, categories, budgets, money plan and monthly expenses stay. Next, you’ll type what each fund really has today, and the app counts from there.\n\nDownload a backup first if you might want the old activity.\n\nType RESET to confirm.');
+    if ((answer || '').trim().toUpperCase() !== 'RESET') return;
+    fresh.disabled = true;
+    try {
+      await db.deleteAllTransactions();
+      const ym = todayISO().slice(0, 7);
+      // The plan starts over this month.
+      await saveSettings({ plan: { ...getSettings().plan, start_month: ym } });
+      // Monthly expenses: log this month's again (they were just cleared), never older months.
+      const [y, m] = ym.split('-').map(Number);
+      const prev = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`;
+      for (const r of await db.listRecurring().catch(() => [])) await db.updateRecurring(r.id, { last_applied: prev }).catch(() => {});
+      await applyRecurring();
+      toast('Activity cleared', 'info');
+      const data = await loadAll();
+      if (data.sim.funds.length) {
+        balancesSheet(data, { intro: 'Activity cleared. Now type what each fund really has today, and the app counts from these numbers.', onDone: () => navigate('/funds') });
+      } else navigate('/dashboard');
+    } catch (err) {
+      toast('Could not start fresh: ' + (err.message || 'error'), 'error');
+      fresh.disabled = false;
+    }
+  });
+  card.append(el('div', { class: 'data-danger' }, [fresh, wipe]));
   return card;
 }
 

@@ -24,6 +24,8 @@
 //                     whole account; parts earn none of their own.
 //   • Moves           a pair of transactions with subtype 'move' shifts money
 //                     between funds without counting as spending or income
+//   • Adjustments     subtype 'adjust' sets a fund to the balance the user says
+//                     it really has (a correction, not income or spending)
 //   • Debts           monthly amortization ledger driven by logged payments
 //   • Passive income  received vs expected per stream
 //   • Taxes           estimated tax on income not taxed at source, deductions,
@@ -151,6 +153,9 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
   // Interest is earned on the whole account: the fund plus its parts.
   const earningBase = (b, id) => Math.max(0, b[id] + childrenOf(id).reduce((a, c) => a + b[c], 0));
   const earns = (f) => interestMode(f) === 'auto' && !parentOf[f.id];
+  // No interest for months before a fund existed.
+  const bornYM = (f) => String(f?.created_at || '').slice(0, 7);
+  const existedIn = (f, ym) => !bornYM(f) || ym >= bornYM(f);
 
   // Where each fund's estimated interest goes: its own balance by default.
   const interestTo = settings?.interest_to || {};
@@ -172,7 +177,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     const asIncome = {};
     if (ym < todayYM && ym >= start) {
       for (const f of funds || []) {
-        if (earns(f) && destOf(f.id) === 'income') {
+        if (earns(f) && existedIn(f, ym) && destOf(f.id) === 'income') {
           asIncome[f.id] = r2(earningBase(startBal, f.id) * (Number(f.apy) || 0) / 100 / 12);
         }
       }
@@ -192,7 +197,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     }
     for (const t of txs) {
       if (!t.fund_id || !delta[t.fund_id] || ymOf(t) !== ym) continue;
-      if (t.subtype === 'move') { // between two funds: neither spending nor new money
+      if (t.subtype === 'move' || t.subtype === 'adjust') { // moved between funds / corrected: neither spending nor new money
         const m = t.type === 'expense' ? -usd(t) : usd(t);
         delta[t.fund_id].moved += m; bal[t.fund_id] += m;
       } else if (t.type === 'expense') { delta[t.fund_id].spent += usd(t); bal[t.fund_id] -= usd(t); }
@@ -205,7 +210,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     let monthInterest = (funds || []).reduce((a, f) => a + delta[f.id].interest, 0);
     toEveryday = 0;
     if (ym < todayYM) {
-      const earned = (funds || []).filter(earns)
+      const earned = (funds || []).filter((f) => earns(f) && existedIn(f, ym))
         .map((f) => [f.id, r2(earningBase(bal, f.id) * (Number(f.apy) || 0) / 100 / 12)]);
       for (const [id, i] of earned) {
         let to = destOf(id);
@@ -268,7 +273,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
 // Money the user moved into funds by hand this month ("Assign money"). It
 // comes out of what's left to assign; the plan's automatic split doesn't.
 export function manualAssigned(ym, txs) {
-  return r2(txs.filter((t) => t.type === 'transfer' && t.fund_id && t.subtype !== 'move' && ymOf(t) === ym)
+  return r2(txs.filter((t) => t.type === 'transfer' && t.fund_id && t.subtype !== 'move' && t.subtype !== 'adjust' && ymOf(t) === ym)
     .reduce((a, t) => a + usd(t), 0));
 }
 // `interestIn` = last month's fund interest sent to everyday money.

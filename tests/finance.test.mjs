@@ -355,4 +355,16 @@ test('sub-funds: parts of one account, interest on the whole, moves are not spen
   assert.equal(solo.funds[1].balance, 3015);
 });
 
+test('balance corrections and no interest before a fund existed', () => {
+  const fs = [{ id: 'sv', name: 'Savings', kind: 'savings', starting_balance: 1000, apy: 12, interest_mode: 'auto', created_at: '2026-02-03T00:00:00Z' }];
+  const txs = [
+    { type: 'income', date: '2026-02-01', amount: 2000, amount_usd: 2000, category_id: null },
+    { type: 'transfer', subtype: 'adjust', fund_id: 'sv', date: '2026-02-10', amount: 500, amount_usd: 500, description: 'Balance set' },
+  ];
+  const sim = simulateFunds({ settings: { plan: { start_month: '2026-01', rules: [] } }, funds: fs, txs, catById: new Map(), todayYM: '2026-02' });
+  assert.equal(sim.funds[0].balance, 1500);              // no January interest: it didn't exist yet
+  assert.equal(sim.planFor('2026-02').leftToAssign, 2000); // a correction isn't assigning money
+  assert.equal(sim.planFor('2026-02').summary.income, 2000);
+});
+
 console.log(`\n${passed} tests passed`);
