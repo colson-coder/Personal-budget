@@ -305,4 +305,27 @@ test('interest can go to the same fund, another fund, or everyday money', () => 
   assert.equal(run({ sv: 'deleted-fund' }).funds[0].balance, 12060); // unknown target → stays put
 });
 
+test('interest can count as income and be split by the plan', () => {
+  const fs = [
+    { id: 'sv', name: 'Savings', kind: 'savings', starting_balance: 12000, apy: 6, interest_mode: 'auto' },
+    { id: 'sp', name: 'Spending', kind: 'spending', starting_balance: 0, apy: 0, interest_mode: 'none' },
+  ];
+  const rules = [{ id: 'r', fund_id: 'sp', method: 'percent_income', value: 10 }];
+  // A deposit in January makes the simulation start then, even if the plan starts later.
+  const txs = [{ type: 'transfer', fund_id: 'sv', date: '2026-01-05', amount: 0, amount_usd: 0 }];
+  const run = (start) => simulateFunds({ settings: { plan: { start_month: start, rules }, interest_to: { sv: 'income' } }, funds: fs, txs, catById: new Map(), todayYM: '2026-02' });
+  const sim = run('2026-01');
+  const jan = sim.planFor('2026-01');
+  assert.equal(jan.summary.income, 60);                 // 6%/12 of 12,000
+  assert.equal(jan.summary.interest, 60);
+  assert.equal(jan.lines[0].amount, 6);                 // 10% of income → Spending
+  assert.equal(jan.leftToAssign, 54);                   // the rest is left to assign
+  assert.equal(sim.funds[0].balance, 12000);            // it left Savings
+  assert.equal(sim.funds[1].balance, 6);
+  assert.equal(sim.interestByMonth.get('2026-01'), 60); // still taxable
+  assert.equal(sim.planFor('2026-02').summary.income, 0); // this month's isn't earned yet
+  // Before the plan starts there's no plan to split it, so it stays in the fund.
+  assert.equal(run('2026-02').funds[0].balance, 12060);
+});
+
 console.log(`\n${passed} tests passed`);

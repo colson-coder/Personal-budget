@@ -68,6 +68,7 @@ function interestDestLabel(id, data) {
   const to = getSettings().interest_to?.[id];
   if (!to || to === id) return '';
   if (to === 'everyday') return ' → everyday money';
+  if (to === 'income') return ' → counted as income';
   const f = data?.funds?.find((x) => x.id === to);
   return f ? ` → ${f.name}` : '';
 }
@@ -171,9 +172,14 @@ export function fundSheet(fund, onDone = refresh, allFunds = []) {
     const dest = el('select', {}, [
       el('option', { value: 'self' }, 'Keep it in this fund'),
       ...others.map((x) => el('option', { value: x.id, selected: curDest === x.id ? 'selected' : null }, `Move it to ${x.name}`)),
+      el('option', { value: 'income', selected: curDest === 'income' ? 'selected' : null }, 'Count it as income (my plan splits it)'),
       el('option', { value: 'everyday', selected: curDest === 'everyday' ? 'selected' : null }, 'Everyday money (to spend or assign)'),
     ]);
-    const destField = field('Where should the interest go?', dest, 'Added at the end of each month.');
+    const destHint = () => dest.value === 'income'
+      ? 'Added to the month’s income when the month ends, then split by your money plan like a paycheck.'
+      : 'Added at the end of each month.';
+    const destField = field('Where should the interest go?', dest, destHint());
+    dest.addEventListener('change', () => { const h = destField.querySelector('.hint, .field-hint, small'); if (h) h.textContent = destHint(); });
     const syncMode = () => { apyField.style.display = destField.style.display = mode.value === 'auto' ? '' : 'none'; };
     mode.addEventListener('change', syncMode);
     syncMode();

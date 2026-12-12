@@ -15,7 +15,9 @@
 //                     + plan allocations + money added − money spent from it
 //                     + interest (APY, credited monthly for completed months).
 //                     settings.interest_to[fundId] can send a fund's interest
-//                     to another fund, or 'everyday' (left to assign next month)
+//                     to another fund, 'everyday' (left to assign next month),
+//                     or 'income' (counted as that month's income, so the
+//                     money plan splits it like a paycheck)
 //   • Debts           monthly amortization ledger driven by logged payments
 //   • Passive income  received vs expected per stream
 //   • Taxes           estimated tax on income not taxed at source, deductions,
@@ -137,7 +139,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
   const interestTo = settings?.interest_to || {};
   const destOf = (id) => {
     const to = interestTo[id];
-    return to === 'everyday' ? 'everyday' : to && fundsById.has(to) ? to : id;
+    return to === 'everyday' || to === 'income' ? to : to && fundsById.has(to) ? to : id;
   };
   let toEveryday = 0; // interest sent to everyday money, added to next month's left to assign
 
@@ -148,8 +150,23 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     const delta = {};
     for (const f of funds || []) delta[f.id] = { alloc: 0, added: 0, spent: 0, interest: 0 };
 
+    // Interest that counts as income is worked out from the balance at the start
+    // of the month (the end balance depends on how that income gets split).
+    const asIncome = {};
+    if (ym < todayYM && ym >= start) {
+      for (const f of funds || []) {
+        if (interestMode(f) === 'auto' && destOf(f.id) === 'income') {
+          asIncome[f.id] = r2(Math.max(0, startBal[f.id]) * (Number(f.apy) || 0) / 100 / 12);
+        }
+      }
+    }
+    const interestIncome = r2(Object.values(asIncome).reduce((a, x) => a + x, 0));
+
     if (ym >= start) {
-      const summary = monthSummary(ym, txs, catById);
+      const base = monthSummary(ym, txs, catById);
+      const summary = interestIncome > 0
+        ? { ...base, income: r2(base.income + interestIncome), net: r2(base.net + interestIncome), interest: interestIncome }
+        : base;
       const plan = allocate(summary, rules, fundsById, startBal);
       plans.set(ym, withManual({ summary, ...plan }, ym, txs, toEveryday));
       for (const l of plan.lines) {
@@ -171,8 +188,11 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
       const earned = (funds || []).filter((f) => interestMode(f) === 'auto')
         .map((f) => [f.id, r2(Math.max(0, bal[f.id]) * (Number(f.apy) || 0) / 100 / 12)]);
       for (const [id, i] of earned) {
+        let to = destOf(id);
+        // Already counted as this month's income (and split by the plan) above.
+        if (to === 'income' && id in asIncome) { monthInterest += asIncome[id]; continue; }
         monthInterest += i;
-        const to = destOf(id);
+        if (to === 'income') to = id; // before the plan starts there's nothing to split it: keep it
         if (to === 'everyday') { toEveryday += i; continue; }
         delta[to].interest += i;
         bal[to] += i;

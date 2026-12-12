@@ -33,7 +33,8 @@ export async function renderPlan(params = {}) {
   // --- Cash flow -------------------------------------------------------------------
   const flow = el('div', { class: 'card' }, [
     el('div', { class: 'card-head' }, [el('h2', {}, 'Cash flow'), el('span', { class: 'muted small' }, ym === todayYM ? 'so far this month' : '')]),
-    flowRow('Income', s.income, 'pos'),
+    flowRow('Income', s.income - (s.interest || 0), 'pos'),
+    s.interest ? flowRow('Interest from your funds', s.interest, 'pos') : null,
     flowRow('Fixed bills', -s.hard),
     flowRow('Debt payments', -s.debt),
     flowRow('Flexible spending', -s.soft),
