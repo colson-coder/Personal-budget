@@ -17,7 +17,13 @@
 //                     settings.interest_to[fundId] can send a fund's interest
 //                     to another fund, 'everyday' (left to assign next month),
 //                     or 'income' (counted as that month's income, so the
-//                     money plan splits it like a paycheck)
+//                     money plan splits it like a paycheck).
+//   • Sub-funds       settings.fund_parent[childId] = parentId makes a fund a
+//                     labelled part of another (e.g. "House" inside "Savings",
+//                     one real account). The parent's interest is earned on the
+//                     whole account; parts earn none of their own.
+//   • Moves           a pair of transactions with subtype 'move' shifts money
+//                     between funds without counting as spending or income
 //   • Debts           monthly amortization ledger driven by logged payments
 //   • Passive income  received vs expected per stream
 //   • Taxes           estimated tax on income not taxed at source, deductions,
@@ -132,8 +138,19 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
   for (const f of funds || []) {
     bal[f.id] = Number(f.starting_balance) || 0;
     history[f.id] = [];
-    totals[f.id] = { allocated: 0, added: 0, spent: 0, interest: 0 };
+    totals[f.id] = { allocated: 0, added: 0, spent: 0, interest: 0, moved: 0 };
   }
+
+  // Sub-funds: one level deep, both funds must exist, a parent can't be a part.
+  const parentOf = {};
+  for (const [c, p] of Object.entries(settings?.fund_parent || {})) {
+    if (c !== p && fundsById.has(c) && fundsById.has(p)) parentOf[c] = p;
+  }
+  for (const c of Object.keys(parentOf)) if (parentOf[parentOf[c]]) delete parentOf[c];
+  const childrenOf = (id) => Object.keys(parentOf).filter((c) => parentOf[c] === id);
+  // Interest is earned on the whole account: the fund plus its parts.
+  const earningBase = (b, id) => Math.max(0, b[id] + childrenOf(id).reduce((a, c) => a + b[c], 0));
+  const earns = (f) => interestMode(f) === 'auto' && !parentOf[f.id];
 
   // Where each fund's estimated interest goes: its own balance by default.
   const interestTo = settings?.interest_to || {};
@@ -148,15 +165,15 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
   for (const ym of monthRange(first, todayYM)) {
     const startBal = { ...bal };
     const delta = {};
-    for (const f of funds || []) delta[f.id] = { alloc: 0, added: 0, spent: 0, interest: 0 };
+    for (const f of funds || []) delta[f.id] = { alloc: 0, added: 0, spent: 0, interest: 0, moved: 0 };
 
     // Interest that counts as income is worked out from the balance at the start
     // of the month (the end balance depends on how that income gets split).
     const asIncome = {};
     if (ym < todayYM && ym >= start) {
       for (const f of funds || []) {
-        if (interestMode(f) === 'auto' && destOf(f.id) === 'income') {
-          asIncome[f.id] = r2(Math.max(0, startBal[f.id]) * (Number(f.apy) || 0) / 100 / 12);
+        if (earns(f) && destOf(f.id) === 'income') {
+          asIncome[f.id] = r2(earningBase(startBal, f.id) * (Number(f.apy) || 0) / 100 / 12);
         }
       }
     }
@@ -175,7 +192,10 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     }
     for (const t of txs) {
       if (!t.fund_id || !delta[t.fund_id] || ymOf(t) !== ym) continue;
-      if (t.type === 'expense') { delta[t.fund_id].spent += usd(t); bal[t.fund_id] -= usd(t); }
+      if (t.subtype === 'move') { // between two funds: neither spending nor new money
+        const m = t.type === 'expense' ? -usd(t) : usd(t);
+        delta[t.fund_id].moved += m; bal[t.fund_id] += m;
+      } else if (t.type === 'expense') { delta[t.fund_id].spent += usd(t); bal[t.fund_id] -= usd(t); }
       else if (t.subtype === 'interest') { delta[t.fund_id].interest += usd(t); bal[t.fund_id] += usd(t); } // logged interest
       else { delta[t.fund_id].added += usd(t); bal[t.fund_id] += usd(t); } // transfer / income into fund
     }
@@ -185,8 +205,8 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     let monthInterest = (funds || []).reduce((a, f) => a + delta[f.id].interest, 0);
     toEveryday = 0;
     if (ym < todayYM) {
-      const earned = (funds || []).filter((f) => interestMode(f) === 'auto')
-        .map((f) => [f.id, r2(Math.max(0, bal[f.id]) * (Number(f.apy) || 0) / 100 / 12)]);
+      const earned = (funds || []).filter(earns)
+        .map((f) => [f.id, r2(earningBase(bal, f.id) * (Number(f.apy) || 0) / 100 / 12)]);
       for (const [id, i] of earned) {
         let to = destOf(id);
         // Already counted as this month's income (and split by the plan) above.
@@ -202,7 +222,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     for (const f of funds || []) {
       const d = delta[f.id];
       totals[f.id].allocated += d.alloc; totals[f.id].added += d.added;
-      totals[f.id].spent += d.spent; totals[f.id].interest += d.interest;
+      totals[f.id].spent += d.spent; totals[f.id].interest += d.interest; totals[f.id].moved += d.moved;
       history[f.id].push({ ym, start: r2(startBal[f.id]), ...mapR2(d), end: r2(bal[f.id]) });
     }
   }
@@ -216,8 +236,12 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
       goal,
       pctOfGoal: goal > 0 ? Math.min(1, Math.max(0, b / goal)) : null,
       leftToGoal: goal > 0 ? r2(Math.max(0, goal - b)) : null,
-      interestThisMonth: interestMode(f) === 'auto' ? r2(Math.max(0, b) * (Number(f.apy) || 0) / 100 / 12) : 0, // projected
-      interestMode: interestMode(f),
+      interestThisMonth: earns(f) ? r2(earningBase(bal, f.id) * (Number(f.apy) || 0) / 100 / 12) : 0, // projected
+      interestMode: parentOf[f.id] ? 'parent' : interestMode(f),
+      parentId: parentOf[f.id] || null,
+      childIds: childrenOf(f.id),
+      // The whole account: this fund plus its parts (same as balance without parts).
+      accountTotal: r2(b + childrenOf(f.id).reduce((a, c) => a + bal[c], 0)),
       totals: mapR2(totals[f.id]),
       history: history[f.id],
       thisMonth: history[f.id].find((h) => h.ym === todayYM) || null,
@@ -244,7 +268,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
 // Money the user moved into funds by hand this month ("Assign money"). It
 // comes out of what's left to assign; the plan's automatic split doesn't.
 export function manualAssigned(ym, txs) {
-  return r2(txs.filter((t) => t.type === 'transfer' && t.fund_id && ymOf(t) === ym)
+  return r2(txs.filter((t) => t.type === 'transfer' && t.fund_id && t.subtype !== 'move' && ymOf(t) === ym)
     .reduce((a, t) => a + usd(t), 0));
 }
 // `interestIn` = last month's fund interest sent to everyday money.

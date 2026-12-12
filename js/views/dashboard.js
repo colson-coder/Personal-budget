@@ -242,12 +242,15 @@ function fundsTile(sim, onAssign) {
   if (!sim.funds.length) {
     return tile('Funds', '#/funds', [el('p', { class: 'muted small' }, 'Pots of money for a purpose — emergency fund, vacation, giving.')], 'Create one');
   }
-  const top = [...sim.funds].sort((a, b) => b.balance - a.balance).slice(0, 4);
+  // Accounts with parts show their whole total, with the parts listed under them.
+  const top = sim.funds.filter((f) => !f.parentId).sort((a, b) => b.accountTotal - a.accountTotal).slice(0, 4)
+    .flatMap((f) => [{ ...f, balance: f.accountTotal }, ...f.childIds.map((id) => ({ ...sim.funds.find((x) => x.fund.id === id), sub: true }))])
+    .filter((f) => f.fund).slice(0, 6);
   return tile('Funds', '#/funds', [
     el('div', { class: 'tile-big' }, fmtUSD(sim.total)),
     ...top.map((f) => el('div', { class: 'mini-bar-row' }, [
       el('div', { class: 'tile-row' }, [
-        el('span', { class: 'tile-row-label' }, f.fund.name),
+        el('span', { class: 'tile-row-label' + (f.sub ? ' sub' : '') }, f.sub ? `↳ ${f.fund.name}` : f.fund.name),
         el('span', { class: 'tile-row-value' }, fmtUSD(f.balance)),
       ]),
       f.goal > 0 ? progress(f.pctOfGoal) : null,
