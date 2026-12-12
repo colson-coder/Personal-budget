@@ -225,6 +225,14 @@ const supabaseBackend = {
     }
   },
 
+  // "Start fresh": remove every transaction this user has; setup stays.
+  async deleteAllTransactions() {
+    const client = await sb();
+    const user = await this.requireUser();
+    const { error } = await client.from('transactions').delete().eq('user_id', user.id);
+    if (error) throw error;
+  },
+
   // --- settings (one JSON document per user) -----------------------------------
   async getSettings() {
     const client = await sb();
@@ -492,6 +500,10 @@ const localBackend = {
     lsWrite(LS_REC, arr(data.recurring));
     for (const t of TABLES) lsWrite(LS_PREFIX + t, arr(data[t]));
     if (data.settings) localStorage.setItem(LS_SETTINGS, JSON.stringify(data.settings));
+  },
+
+  async deleteAllTransactions() {
+    lsWrite(LS_TX, []);
   },
 
   async deleteAllData() {

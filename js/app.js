@@ -210,6 +210,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
       });
+      // ...and every 10 minutes while it's in use, so a long session still hears about updates.
+      setInterval(() => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }, 10 * 60 * 1000);
     }).catch((e) => console.warn('SW registration failed:', e));
   });
   // A new version took over while the app was open. Never reload by itself

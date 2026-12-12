@@ -37,7 +37,10 @@ export async function renderFunds() {
   const root = el('div', { class: 'view view-funds' });
   root.append(el('div', { class: 'view-head' }, [
     el('h1', {}, 'Funds'),
-    el('button', { class: 'btn btn-primary btn-sm', onClick: () => fundSheet(null) }, '＋ New fund'),
+    el('div', { class: 'head-actions' }, [
+      sim.funds.length ? el('button', { class: 'btn btn-sm', onClick: () => balancesSheet(data) }, 'Set balances') : null,
+      el('button', { class: 'btn btn-primary btn-sm', onClick: () => fundSheet(null) }, '＋ New fund'),
+    ]),
   ]));
 
   // Interest boxes only once some fund can earn interest.
@@ -106,7 +109,7 @@ function fundCard(f, data) {
         el('span', { class: 'rec-desc' }, f.fund.name),
         el('span', { class: 'rec-meta' }, [meta.label, ' · ', INTEREST_LABEL(f, data)].join('')),
       ]),
-      el('button', { class: 'icon-btn', title: 'Edit fund', onClick: () => fundSheet(f.fund, refresh, data.funds) }, '✎'),
+      el('button', { class: 'icon-btn', title: 'Edit fund', onClick: () => fundSheet(f.fund, refresh, data.funds, { balance: f.balance, hasParts: f.childIds.length > 0 }) }, '✎'),
     ]),
     el('div', { class: 'fund-balance ' + (f.accountTotal < 0 ? 'neg' : '') }, fmtUSD(parts.length ? f.accountTotal : f.balance)),
   ]);
@@ -191,6 +194,10 @@ export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
     const name = el('input', { type: 'text', value: fund?.name || '', placeholder: 'e.g. Emergency Fund' });
     const kind = el('select', {}, FUND_KINDS.map((k) => el('option', { value: k.value, selected: (fund?.kind || 'savings') === k.value ? 'selected' : null }, k.label)));
     const start = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: fund?.starting_balance ?? '', placeholder: '0.00' });
+    // Editing an existing fund: say what's really in it today. The difference is
+    // saved as a correction (not income, spending or assigned money).
+    const editingBalance = !!fund && typeof opts.balance === 'number';
+    const today = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: editingBalance ? opts.balance.toFixed(2) : '' });
     const goal = el('input', { type: 'number', step: '1', min: '0', inputmode: 'decimal', value: fund?.goal_usd || '', placeholder: 'optional' });
     const apy = el('input', { type: 'number', step: '0.01', min: '0', inputmode: 'decimal', value: fund?.apy || '', placeholder: 'e.g. 4.5' });
     // Target month lives in settings.fund_targets (no database column needed).
@@ -250,6 +257,10 @@ export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
       try {
         let saved;
         if (fund) { await db.update('funds', fund.id, row); saved = fund; } else saved = await db.create('funds', row);
+        if (editingBalance && today.value.trim() !== '') {
+          const want = Math.round(parseFloat(today.value) * 100) / 100;
+          if (Number.isFinite(want)) await setBalance(saved, opts.balance, want);
+        }
         const targets = { ...(getSettings().fund_targets || {}) };
         if (by && row.goal_usd > 0) targets[saved.id] = by; else delete targets[saved.id];
         const interestTo = { ...(getSettings().interest_to || {}) };
@@ -270,7 +281,10 @@ export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
       apyField,
       destField,
       el('div', { class: 'row-2' }, [
-        field(`Current balance (${CONFIG.BASE_CURRENCY})`, start, 'What’s already in it today'),
+        editingBalance
+          ? field(opts.hasParts ? `General part today (${CONFIG.BASE_CURRENCY})` : `Balance today (${CONFIG.BASE_CURRENCY})`, today,
+            opts.hasParts ? 'What isn’t in any of its parts. Change it to match your bank.' : 'Change it to match your bank. It’s saved as a correction, not income or spending.')
+          : field(`Amount in it today (${CONFIG.BASE_CURRENCY})`, start, 'Money you already have. It isn’t counted as income or as assigned money.'),
         field(`Goal (${CONFIG.BASE_CURRENCY})`, goal),
       ]),
       field('Reach the goal by (optional)', target, 'Pick a month and the app works out how much to save each month.'),
@@ -287,6 +301,59 @@ export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
       } }, 'Delete fund'));
     }
     return body;
+  });
+}
+
+// Correct a fund to the balance it really has today. Saved as an 'adjust'
+// transaction for the difference: not income, spending or assigned money.
+export async function setBalance(fund, current, want, date = todayISO()) {
+  const diff = Math.round((want - current) * 100) / 100;
+  if (Math.abs(diff) < 0.005) return false;
+  const amt = Math.abs(diff);
+  await db.createTransaction({
+    type: diff > 0 ? 'transfer' : 'expense', subtype: 'adjust', date, amount: amt,
+    currency: CONFIG.BASE_CURRENCY, amount_usd: amt, exchange_rate: 1, category_id: null, fund_id: fund.id,
+    description: `Balance set to ${fmtUSD(want)}`,
+  });
+  return true;
+}
+
+// Set every fund's real balance in one go (also used after "Start fresh").
+export function balancesSheet(data, { intro, onDone = refresh } = {}) {
+  const funds = data.sim.funds;
+  openSheet('Set balances', (close) => {
+    const restart = el('input', { type: 'checkbox' });
+    const rows = funds.map((f) => {
+      const input = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: f.balance.toFixed(2) });
+      const label = f.childIds.length ? `${f.fund.name} (general part)` : f.parentId ? `${f.fund.name} (in ${nameOf(data, f.parentId)})` : f.fund.name;
+      return { f, input, node: field(label, input) };
+    });
+    const save = el('button', { class: 'btn btn-primary btn-block' }, 'Save balances');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        let current = new Map(funds.map((f) => [f.fund.id, f.balance]));
+        if (restart.checked) {
+          // Restart the plan first, then compare with the balances that gives.
+          await saveSettings({ plan: { ...getSettings().plan, start_month: todayISO().slice(0, 7) } });
+          const fresh = await loadAll();
+          current = new Map(fresh.sim.funds.map((f) => [f.fund.id, f.balance]));
+        }
+        let n = 0;
+        for (const r of rows) {
+          const want = Math.round(parseFloat(r.input.value) * 100) / 100;
+          if (Number.isFinite(want) && await setBalance(r.f.fund, current.get(r.f.fund.id) || 0, want)) n++;
+        }
+        toast(n ? `Updated ${n} fund${n === 1 ? '' : 's'}` : 'Nothing changed', 'success');
+        close(); onDone();
+      } catch (err) { toast('Could not save: ' + err.message, 'error'); save.disabled = false; }
+    });
+    return el('div', { class: 'sheet-body' }, [
+      el('p', { class: 'muted small' }, intro || 'Type what each fund really has today, for example from your bank app. The app counts from these numbers from now on. Changes are saved as corrections, not income or spending.'),
+      ...rows.map((r) => r.node),
+      el('label', { class: 'check-row' }, [restart, el('span', {}, 'Also restart my money plan from this month (earlier months stop being split into funds)')]),
+      save,
+    ]);
   });
 }
 

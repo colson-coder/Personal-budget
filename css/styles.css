@@ -1056,3 +1056,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .add-part { display: block; margin-top: 0.7rem; padding: 0.3rem 0; background: none; border: 0; color: var(--text-dim); cursor: pointer; font: inherit; font-size: 0.85rem; text-align: left; }
 .add-part:hover { color: var(--text); }
 .tile-row-label.sub { color: var(--text-dim); padding-left: 0.4rem; }
+
+.head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.data-danger { display: flex; gap: 0.5rem; flex-wrap: wrap; }
