@@ -11,7 +11,7 @@ import { loadAll, ensureCategory } from '../store.js';
 import { streamLedger } from '../finance.js';
 import { convertToBase } from '../rates.js';
 import {
-  el, fmtBase, toast, todayISO, openSheet, field, shortMonth, sparkline, isValidISODate,
+  el, fmtBase, toast, todayISO, openSheet, field, shortMonth, sparkline, isValidISODate, ask,
 } from '../util.js';
 import { navigate } from '../router.js';
 
@@ -152,7 +152,7 @@ export function streamSheet(s, onDone = refresh) {
     ]);
     if (s) {
       body.append(el('button', { class: 'btn btn-ghost btn-block danger', onClick: async () => {
-        if (!confirm(`Delete "${s.name}"? Its transactions are kept.`)) return;
+        if (!(await ask({ message: `Delete "${s.name}"? Its transactions are kept.`, confirmLabel: 'Delete', danger: true }))) return;
         await db.remove('income_streams', s.id);
         toast('Stream deleted', 'info'); close(); onDone();
       } }, 'Delete stream'));

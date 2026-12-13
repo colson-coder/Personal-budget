@@ -7,7 +7,7 @@ import { db } from '../db.js';
 import { getSettings, saveSettings, kindOf } from '../store.js';
 import { CONFIG } from '../config.js';
 import { convertToUSD } from '../rates.js';
-import { el, toast, todayISO, isValidISODate } from '../util.js';
+import { el, toast, todayISO, isValidISODate, ask } from '../util.js';
 import { guessCategory } from './import.js';
 import { merchantKey, parseAmount } from '../importer.js';
 import { detectRepeats } from '../insights.js';
@@ -306,7 +306,7 @@ export async function recurringCard(categories, history = []) {
         el('span', { class: 'rec-amt ' + (r.type === 'income' ? 'pos' : 'neg') },
           `${Number(r.amount).toLocaleString()} ${r.currency}`),
         el('button', { class: 'icon-btn', title: 'Stop this monthly expense', onClick: async () => {
-          if (!confirm('Stop this monthly expense? Months already logged are kept.')) return;
+          if (!(await ask({ message: 'Stop this monthly expense? Months already logged are kept.', confirmLabel: 'Stop' }))) return;
           await db.deleteRecurring(r.id);
           toast('Stopped', 'info');
           reload();

@@ -7,7 +7,7 @@
 import { db } from '../db.js';
 import { CONFIG } from '../config.js';
 import { convertToUSD } from '../rates.js';
-import { el, fmtUSD, toast, isValidISODate, shortDate } from '../util.js';
+import { el, fmtUSD, toast, isValidISODate, shortDate, ask } from '../util.js';
 
 export async function renderTransactions() {
   const categories = await db.listCategories();
@@ -99,7 +99,7 @@ export async function renderTransactions() {
       el('div', { class: 'txr-cell txr-actions' }, [
         el('button', { class: 'icon-btn', title: 'Edit', onClick: () => row.replaceWith(editView(t)) }, '✎'),
         el('button', { class: 'icon-btn', title: 'Delete', onClick: async () => {
-          if (!confirm('Delete this transaction?')) return;
+          if (!(await ask({ message: 'Delete this transaction?', confirmLabel: 'Delete', danger: true }))) return;
           await db.deleteTransaction(t.id);
           toast('Deleted', 'info');
           reload();
