@@ -8,7 +8,7 @@ import { db } from '../db.js';
 import { CONFIG } from '../config.js';
 import { loadAll, ensureCategory, getSettings, saveSettings } from '../store.js';
 import { convertToUSD } from '../rates.js';
-import { el, fmtUSD, toast, todayISO, openSheet, field, sparkline, progress, isValidISODate, shortMonth } from '../util.js';
+import { el, fmtUSD, toast, todayISO, openSheet, field, sparkline, progress, isValidISODate, shortMonth, ask } from '../util.js';
 import { interestMode, goalPace } from '../finance.js';
 import { navigate } from '../router.js';
 
@@ -292,7 +292,7 @@ export function fundSheet(fund, onDone = refresh, allFunds = [], opts = {}) {
     ]);
     if (fund) {
       body.append(el('button', { class: 'btn btn-ghost btn-block danger', onClick: async () => {
-        if (!confirm(`Delete "${fund.name}"? Its plan rules stop; past transactions are kept.`)) return;
+        if (!(await ask({ message: `Delete "${fund.name}"? Its plan rules stop; past transactions are kept.`, confirmLabel: 'Delete', danger: true }))) return;
         await db.remove('funds', fund.id);
         // Its parts become funds of their own; it stops being a part.
         const parents = Object.fromEntries(Object.entries(getSettings().fund_parent || {}).filter(([c, p]) => c !== fund.id && p !== fund.id));
@@ -381,7 +381,7 @@ function moveSheet(fromId, data, toId) {
       if (from.value === to.value) return toast('Pick two different funds', 'error');
       if (!isValidISODate(date.value)) return toast('Pick a date', 'error');
       const fromF = funds.find((f) => f.id === from.value), toF = funds.find((f) => f.id === to.value);
-      if (amt > (bal.get(fromF.id) || 0) + 0.005 && !confirm(`${fromF.name} only has ${fmtUSD(bal.get(fromF.id) || 0)}. Move ${fmtUSD(amt)} anyway?`)) return;
+      if (amt > (bal.get(fromF.id) || 0) + 0.005 && !(await ask({ message: `${fromF.name} only has ${fmtUSD(bal.get(fromF.id) || 0)}. Move ${fmtUSD(amt)} anyway?`, confirmLabel: 'Yes, continue' }))) return;
       save.disabled = true;
       const base = { date: date.value, amount: amt, currency: CONFIG.BASE_CURRENCY, amount_usd: amt, exchange_rate: 1, category_id: null, subtype: 'move' };
       try {

@@ -9,7 +9,7 @@ import { db } from '../db.js';
 import { CONFIG } from '../config.js';
 import { ensureCategory, getSettings } from '../store.js';
 import { convertToBase } from '../rates.js';
-import { el, fmtUSD, toast, todayISO, openSheet, field, isValidISODate } from '../util.js';
+import { el, fmtUSD, toast, todayISO, openSheet, field, isValidISODate, ask } from '../util.js';
 
 // Log income: a paycheck (main "Income" category, tax usually taken out) or
 // side income (tax owed, so it shows up on the Taxes page).
@@ -87,7 +87,7 @@ export function assignSheet({ funds, available, suggest, onDone, onNewFund }) {
     save.addEventListener('click', async () => {
       const amt = parseFloat(amount.value);
       if (!(amt > 0)) return toast('Enter an amount', 'error');
-      if (amt > available + 0.005 && !confirm(`That’s more than the ${fmtUSD(available)} left to assign this month. Assign anyway?`)) return;
+      if (amt > available + 0.005 && !(await ask({ message: `That’s more than the ${fmtUSD(available)} left to assign this month. Assign anyway?`, confirmLabel: 'Yes, continue' }))) return;
       save.disabled = true;
       try {
         const f = funds.find((x) => x.id === fund.value);

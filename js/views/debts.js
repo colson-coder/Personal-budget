@@ -10,7 +10,7 @@ import { loadAll, ensureCategory } from '../store.js';
 import { debtLedger, projectDebt, addMonths, minimumPayment } from '../finance.js';
 import { convertToUSD } from '../rates.js';
 import {
-  el, fmtUSD, toast, todayISO, openSheet, field, progress, shortMonth, fmtMonths, isValidISODate,
+  el, fmtUSD, toast, todayISO, openSheet, field, progress, shortMonth, fmtMonths, isValidISODate, ask,
 } from '../util.js';
 import { navigate } from '../router.js';
 import { applyRecurring } from '../recurring.js';
@@ -87,7 +87,7 @@ function autoPayLine(debt, rule, txs) {
     return el('div', { class: 'autopay on' }, [
       el('span', { class: 'small' }, `✓ ${fmtUSD(Number(rule.amount))} is taken out automatically on day ${rule.day_of_month} each month.`),
       el('button', { class: 'btn btn-ghost btn-sm', onClick: async () => {
-        if (!confirm('Stop logging this payment automatically? Payments already logged are kept.')) return;
+        if (!(await ask({ message: 'Stop logging this payment automatically? Payments already logged are kept.', confirmLabel: 'Stop' }))) return;
         await stopAutoPay(debt.id); toast('Automatic payment stopped', 'info'); refresh();
       } }, 'Stop'),
     ]);
@@ -261,7 +261,7 @@ function debtSheet(debt) {
     ]);
     if (debt) {
       body.append(el('button', { class: 'btn btn-ghost btn-block danger', onClick: async () => {
-        if (!confirm(`Delete "${debt.name}"? Logged payments stay as transactions.`)) return;
+        if (!(await ask({ message: `Delete "${debt.name}"? Logged payments stay as transactions.`, confirmLabel: 'Delete', danger: true }))) return;
         await stopAutoPay(debt.id);
         await db.remove('debts', debt.id);
         toast('Debt deleted', 'info'); close(); refresh();

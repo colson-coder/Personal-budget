@@ -11,7 +11,7 @@ import { getSettings, saveSettings, kindOf, defaultTreatment, loadAll } from '..
 import { balancesSheet } from './funds.js';
 import { applyRecurring } from '../recurring.js';
 import { carryoverUSD } from './dashboard.js';
-import { el, fmtUSD, toast, todayISO, monthLabel, openSheet, field, progress } from '../util.js';
+import { el, fmtUSD, toast, todayISO, monthLabel, openSheet, field, progress, ask } from '../util.js';
 import { navigate } from '../router.js';
 
 const GROUPS = [
@@ -241,7 +241,7 @@ export function categorySheet(c, onDone = refresh) {
     ]);
     if (c) {
       body.append(el('button', { class: 'btn btn-ghost btn-block danger', onClick: async () => {
-        if (!confirm(`Delete "${c.name}"? Its transactions are kept but lose this label.`)) return;
+        if (!(await ask({ message: `Delete "${c.name}"? Its transactions are kept but lose this label.`, confirmLabel: 'Delete', danger: true }))) return;
         await db.deleteCategory(c.id);
         toast('Category deleted', 'info'); close(); onDone();
       } }, 'Delete category'));
@@ -278,7 +278,7 @@ export function dataCard() {
         if (!Array.isArray(data.transactions) || !Array.isArray(data.categories)) {
           throw new Error(`not a ${CONFIG.APP_NAME} backup file`);
         }
-        if (!confirm(`Replace ALL local data with this backup (${data.transactions.length} transactions)?`)) return;
+        if (!(await ask({ message: `Replace ALL local data with this backup (${data.transactions.length} transactions)?`, confirmLabel: 'Replace' }))) return;
         await db.restoreAll(data);
         toast('Backup restored', 'success');
         location.reload();
@@ -294,8 +294,12 @@ export function dataCard() {
   // Delete everything (typed confirmation). The sign-in stays.
   const wipe = el('button', { class: 'btn btn-sm btn-ghost danger' }, 'Delete all my data…');
   wipe.addEventListener('click', async () => {
-    const answer = prompt(`This permanently deletes all your transactions, budgets, funds, debts and settings${isLocalMode() ? ' on this device' : ' in your account'}. Download a backup first if you might want it.\n\nType DELETE to confirm.`);
-    if ((answer || '').trim().toUpperCase() !== 'DELETE') return;
+    const ok = await ask({
+      title: 'Delete all my data?',
+      message: `This permanently deletes all your transactions, budgets, funds, debts and settings${isLocalMode() ? ' on this device' : ' in your account'}.\n\nDownload a backup first if you might want it.`,
+      confirmLabel: 'Delete everything', danger: true, typeWord: 'DELETE',
+    });
+    if (!ok) return;
     wipe.disabled = true;
     try {
       await db.deleteAllData();
@@ -312,8 +316,12 @@ export function dataCard() {
   // budgets, plan, monthly expenses), then set each fund's real balance.
   const fresh = el('button', { class: 'btn btn-sm btn-ghost' }, 'Start fresh…');
   fresh.addEventListener('click', async () => {
-    const answer = prompt('Start fresh?\n\nThis deletes all your activity: every logged income, expense, payment and fund movement. Your funds, debts, categories, budgets, money plan and monthly expenses stay. Next, you’ll type what each fund really has today, and the app counts from there.\n\nDownload a backup first if you might want the old activity.\n\nType RESET to confirm.');
-    if ((answer || '').trim().toUpperCase() !== 'RESET') return;
+    const ok = await ask({
+      title: 'Start fresh?',
+      message: 'This deletes all your activity: every logged income, expense, payment and fund movement.\n\nYour funds, debts, categories, budgets, money plan and monthly expenses stay. Next, you’ll type what each fund really has today, and the app counts from there.\n\nDownload a backup first if you might want the old activity.',
+      confirmLabel: 'Start fresh', danger: true, typeWord: 'RESET',
+    });
+    if (!ok) return;
     fresh.disabled = true;
     try {
       await db.deleteAllTransactions();

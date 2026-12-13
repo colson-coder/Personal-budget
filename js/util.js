@@ -141,10 +141,14 @@ export function toast(message, kind = 'info') {
 // Slides up from the bottom on phones, centered dialog on desktop. `build`
 // receives a close() function and returns the sheet's body node. Escape, the
 // backdrop and the ✕ all close it.
-export function openSheet(title, build) {
+export function openSheet(title, build, { onClose } = {}) {
   const backdrop = el('div', { class: 'sheet-backdrop' });
   const panel = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
+    onClose?.();
     backdrop.classList.remove('open');
     document.removeEventListener('keydown', onKey);
     setTimeout(() => backdrop.remove(), 220);
@@ -168,6 +172,33 @@ export function openSheet(title, build) {
     if (matchMedia('(pointer: fine)').matches) panel.querySelector('input, select')?.focus({ preventScroll: true });
   });
   return close;
+}
+
+// In-app "Are you sure?" (instead of the browser's confirm()/prompt(), which an
+// installed app can block, so the button would silently do nothing).
+// Resolves true only when confirmed. With typeWord, the person must type it.
+export function ask({ title = 'Are you sure?', message = '', confirmLabel = 'Yes', cancelLabel = 'Cancel', danger = false, typeWord = '' } = {}) {
+  return new Promise((resolve) => {
+    let answer = false;
+    openSheet(title, (close) => {
+      const done = (v) => { answer = v; close(); };
+      const ok = el('button', { class: 'btn btn-block ' + (danger ? 'btn-danger' : 'btn-primary'), onClick: () => done(true) }, confirmLabel);
+      let input = null;
+      if (typeWord) {
+        input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: typeWord, 'aria-label': `Type ${typeWord} to confirm` });
+        const sync = () => { ok.disabled = input.value.trim().toUpperCase() !== typeWord; };
+        input.addEventListener('input', sync);
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ok.disabled) done(true); });
+        sync();
+      }
+      return el('div', { class: 'sheet-body ask' }, [
+        ...String(message).split('\n\n').map((para) => el('p', { class: 'ask-text' }, para)),
+        typeWord ? field(`Type ${typeWord} to confirm`, input) : null,
+        ok,
+        el('button', { class: 'btn btn-ghost btn-block', onClick: () => done(false) }, cancelLabel),
+      ]);
+    }, { onClose: () => setTimeout(() => resolve(answer), 0) });
+  });
 }
 
 // Labeled form field helper: field('Amount', inputEl)
