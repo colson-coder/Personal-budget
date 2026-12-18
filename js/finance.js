@@ -26,6 +26,9 @@
 //                     between funds without counting as spending or income
 //   • Adjustments     subtype 'adjust' sets a fund to the balance the user says
 //                     it really has (a correction, not income or spending)
+//   • Everyday money  settings.opening_cash = { ym, amount }: money the user
+//                     already had outside funds (checking, cash). Added to that
+//                     month's left to assign; not income, so it isn't split.
 //   • Debts           monthly amortization ledger driven by logged payments
 //   • Passive income  received vs expected per stream
 //   • Taxes           estimated tax on income not taxed at source, deductions,
@@ -164,6 +167,8 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
     return to === 'everyday' || to === 'income' ? to : to && fundsById.has(to) ? to : id;
   };
   let toEveryday = 0; // interest sent to everyday money, added to next month's left to assign
+  const opening = settings?.opening_cash;
+  const openingFor = (ym) => (opening && opening.ym === ym ? Number(opening.amount) || 0 : 0);
 
   const plans = new Map();
   const interestByMonth = new Map();
@@ -190,7 +195,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
         ? { ...base, income: r2(base.income + interestIncome), net: r2(base.net + interestIncome), interest: interestIncome }
         : base;
       const plan = allocate(summary, rules, fundsById, startBal);
-      plans.set(ym, withManual({ summary, ...plan }, ym, txs, toEveryday));
+      plans.set(ym, withManual({ summary, ...plan }, ym, txs, toEveryday, openingFor(ym)));
       for (const l of plan.lines) {
         if (delta[l.fund_id]) { delta[l.fund_id].alloc += l.amount; bal[l.fund_id] += l.amount; }
       }
@@ -265,7 +270,7 @@ export function simulateFunds({ settings, funds, txs, catById, todayYM }) {
       // compute a standalone plan using current balances.
       // Months before the plan starts aren't split, matching the fund balances.
       const summary = monthSummary(ym, txs, catById);
-      return withManual({ summary, ...allocate(summary, ym < start ? [] : rules, fundsById, { ...bal }) }, ym, txs);
+      return withManual({ summary, ...allocate(summary, ym < start ? [] : rules, fundsById, { ...bal }) }, ym, txs, 0, openingFor(ym));
     },
   };
 }
@@ -277,10 +282,14 @@ export function manualAssigned(ym, txs) {
     .reduce((a, t) => a + usd(t), 0));
 }
 // `interestIn` = last month's fund interest sent to everyday money.
-function withManual(plan, ym, txs, interestIn = 0) {
+// `openingIn` = everyday money the user already had (settings.opening_cash).
+function withManual(plan, ym, txs, interestIn = 0, openingIn = 0) {
   const manual = manualAssigned(ym, txs);
   const auto = r2(plan.lines.reduce((a, l) => a + l.amount, 0));
-  return { ...plan, manual, autoAssigned: auto, interestIn: r2(interestIn), leftToAssign: r2(plan.unallocated - manual + interestIn) };
+  return {
+    ...plan, manual, autoAssigned: auto, interestIn: r2(interestIn), openingIn: r2(openingIn),
+    leftToAssign: r2(plan.unallocated - manual + interestIn + openingIn),
+  };
 }
 
 // 'auto' = estimate from APY · 'manual' = user logs actual interest · 'none' = cash

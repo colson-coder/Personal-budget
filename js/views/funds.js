@@ -323,6 +323,13 @@ export function balancesSheet(data, { intro, onDone = refresh } = {}) {
   const funds = data.sim.funds;
   openSheet('Set balances', (close) => {
     const restart = el('input', { type: 'checkbox' });
+    // Everyday money (checking, cash): what isn't in any fund. Typing it makes
+    // this month's "Left to assign" match it (saved as settings.opening_cash).
+    const ym = todayISO().slice(0, 7);
+    const plan = data.sim.planFor(ym);
+    const cash = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: plan.openingIn ? plan.leftToAssign.toFixed(2) : '', placeholder: 'e.g. 1250.00' });
+    const cashField = field('Everyday money today (checking and cash, not in any fund)', cash,
+      'Money you already have that isn’t in a fund. It becomes this month’s “Left to assign”. It isn’t counted as income.');
     const rows = funds.map((f) => {
       const input = el('input', { type: 'number', step: '0.01', inputmode: 'decimal', value: f.balance.toFixed(2) });
       const label = f.childIds.length ? `${f.fund.name} (general part)` : f.parentId ? `${f.fund.name} (in ${nameOf(data, f.parentId)})` : f.fund.name;
@@ -340,16 +347,28 @@ export function balancesSheet(data, { intro, onDone = refresh } = {}) {
           current = new Map(fresh.sim.funds.map((f) => [f.fund.id, f.balance]));
         }
         let n = 0;
+        if (cash.value.trim() !== '') {
+          const want = Math.round(parseFloat(cash.value) * 100) / 100;
+          if (Number.isFinite(want)) {
+            // Work out the opening amount that makes left to assign equal `want`.
+            const now = (await loadAll()).sim.planFor(ym);
+            const amount = Math.round((want - (now.leftToAssign - (now.openingIn || 0))) * 100) / 100;
+            await saveSettings({ opening_cash: { ym, amount } });
+            n++;
+          }
+        }
         for (const r of rows) {
           const want = Math.round(parseFloat(r.input.value) * 100) / 100;
           if (Number.isFinite(want) && await setBalance(r.f.fund, current.get(r.f.fund.id) || 0, want)) n++;
         }
-        toast(n ? `Updated ${n} fund${n === 1 ? '' : 's'}` : 'Nothing changed', 'success');
+        toast(n ? 'Balances updated' : 'Nothing changed', 'success');
         close(); onDone();
       } catch (err) { toast('Could not save: ' + err.message, 'error'); save.disabled = false; }
     });
     return el('div', { class: 'sheet-body' }, [
-      el('p', { class: 'muted small' }, intro || 'Type what each fund really has today, for example from your bank app. The app counts from these numbers from now on. Changes are saved as corrections, not income or spending.'),
+      el('p', { class: 'muted small' }, intro || 'Type what you really have today, for example from your bank app: your everyday money and each fund. The app counts from these numbers from now on. Changes are saved as corrections, not income or spending.'),
+      cashField,
+      el('p', { class: 'muted small balances-funds' }, 'Your funds'),
       ...rows.map((r) => r.node),
       el('label', { class: 'check-row' }, [restart, el('span', {}, 'Also restart my money plan from this month (earlier months stop being split into funds)')]),
       save,

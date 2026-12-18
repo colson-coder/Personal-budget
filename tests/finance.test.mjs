@@ -367,4 +367,21 @@ test('balance corrections and no interest before a fund existed', () => {
   assert.equal(sim.planFor('2026-02').summary.income, 2000);
 });
 
+test('everyday money you already had counts toward left to assign, not income', () => {
+  const fs = [{ id: 'sv', name: 'Savings', kind: 'savings', starting_balance: 0, apy: 0, interest_mode: 'none' }];
+  const rules = [{ id: 'r', fund_id: 'sv', method: 'percent_income', value: 10 }];
+  const txs = [
+    { type: 'expense', date: '2026-12-05', amount: 500, amount_usd: 500, category_id: null },
+    { type: 'transfer', fund_id: 'sv', date: '2026-12-06', amount: 550, amount_usd: 550 },
+  ];
+  const run = (opening) => simulateFunds({ settings: { plan: { start_month: '2026-12', rules }, opening_cash: opening }, funds: fs, txs, catById: new Map(), todayYM: '2026-12' });
+  assert.equal(run(undefined).planFor('2026-12').leftToAssign, -1050);  // the reported case: no income logged
+  const p = run({ ym: '2026-12', amount: 2000 }).planFor('2026-12');
+  assert.equal(p.leftToAssign, 950);
+  assert.equal(p.openingIn, 2000);
+  assert.equal(p.summary.income, 0);                                   // not income
+  assert.equal(p.lines[0].amount, 0);                                  // so the plan doesn't take 10% of it
+  assert.equal(run({ ym: '2026-11', amount: 2000 }).planFor('2026-12').leftToAssign, -1050); // only its own month
+});
+
 console.log(`\n${passed} tests passed`);
