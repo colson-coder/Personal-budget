@@ -11,7 +11,7 @@
 // changes instead of being stuck behind a stale cache.
 // =============================================================================
 
-const CACHE_VERSION = 'pb-shell-v33';
+const CACHE_VERSION = 'pb-shell-v34';
 
 const APP_SHELL = [
   './',

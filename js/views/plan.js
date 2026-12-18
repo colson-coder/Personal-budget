@@ -54,7 +54,7 @@ export async function renderPlan(params = {}) {
       el('a', { class: 'link', href: '#/settings?section=plan' }, 'Edit plan'),
     ]),
   ]);
-  if (!plan.lines.length && !plan.manual && !plan.interestIn) {
+  if (!plan.lines.length && !plan.manual && !plan.interestIn && !plan.openingIn) {
     alloc.append(el('div', { class: 'empty' }, [
       el('p', {}, 'You haven’t set a money plan yet.'),
       el('p', { class: 'muted small' }, 'Decide once — e.g. “10% to giving, $150 to a business reserve, 25% of what’s left to the emergency fund” — and every month is split for you. Or assign money by hand from Home.'),
@@ -69,6 +69,15 @@ export async function renderPlan(params = {}) {
           el('span', { class: 'rec-meta' }, l.note),
         ]),
         el('span', { class: 'alloc-amt' }, fmtUSD(l.amount)),
+      ]));
+    }
+    if (plan.openingIn) {
+      alloc.append(el('div', { class: 'alloc-row' }, [
+        el('div', { class: 'rec-main' }, [
+          el('span', { class: 'rec-desc' }, 'Everyday money you already had'),
+          el('span', { class: 'rec-meta' }, 'Set in Funds → Set balances. Not counted as income.'),
+        ]),
+        el('span', { class: 'alloc-amt ' + (plan.openingIn > 0 ? 'pos' : 'neg') }, (plan.openingIn > 0 ? '+' : '−') + fmtUSD(Math.abs(plan.openingIn))),
       ]));
     }
     if (plan.interestIn > 0) {

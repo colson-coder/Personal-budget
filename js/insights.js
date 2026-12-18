@@ -105,7 +105,9 @@ export function buildInsights(data, { fmt = (n) => String(r2(n)), today = null, 
     if (plan.leftToAssign < -0.5) {
       add({ id: 'overspent', tone: 'warn', score: 95, href: '#/plan',
         title: `${fmt(-plan.leftToAssign)} more went out than came in this month`,
-        body: 'Cover it on purpose, by spending from a fund or cutting back for the rest of the month, so it doesn’t turn into debt.',
+        body: plan.summary.income > 0
+          ? 'Cover it on purpose, by spending from a fund or cutting back for the rest of the month, so it doesn’t turn into debt.'
+          : 'No income is logged this month yet. Add your paycheck with ＋ Income. If you’re spending money you already had, enter it in Funds → Set balances → Everyday money.',
         why: `${BABYLON} · control your spending` });
     } else if (plan.leftToAssign > 0.5 && plan.summary.income > 0) {
       add({ id: 'unassigned', tone: 'tip', score: 70, href: '#/dashboard',

@@ -336,7 +336,7 @@ export function dataCard() {
       toast('Activity cleared', 'info');
       const data = await loadAll();
       if (data.sim.funds.length) {
-        balancesSheet(data, { intro: 'Activity cleared. Now type what each fund really has today, and the app counts from these numbers.', onDone: () => navigate('/funds') });
+        balancesSheet(data, { intro: 'Activity cleared. Now type what you really have today: your everyday money and each fund. The app counts from these numbers.', onDone: () => navigate('/funds') });
       } else navigate('/dashboard');
     } catch (err) {
       toast('Could not start fresh: ' + (err.message || 'error'), 'error');
